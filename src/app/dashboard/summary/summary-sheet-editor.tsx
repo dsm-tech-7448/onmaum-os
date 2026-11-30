@@ -203,7 +203,7 @@ export function SummarySheetEditor({
     if (!row.poId) return;
     setSavingKey(`out-${row.rowKey}`);
     try {
-      await recordSupplierPayment(row.projectId, row.poId, row._outAmountDraft, today());
+      await recordSupplierPayment(row.projectId, row.poId, row._outAmountDraft, row._outAmountDraft ? localToday() : "");
       // 출금은 발주서 단위 — 같은 발주서를 쓰는 행을 모두 갱신해야 색 표시가 어긋나지 않는다.
       setRows((rs) =>
         rs.map((r) =>
@@ -454,14 +454,28 @@ export function SummarySheetEditor({
     if (r.statementId) statementRowCount.set(r.statementId, (statementRowCount.get(r.statementId) ?? 0) + 1);
   }
   const isPaymentFollower = (r: EditableRow) => !!r.statementId && paymentLeadKey.get(r.statementId) !== r.rowKey;
+  // 공급처 출금도 발주서 단위 금액 하나라 같은 방식으로 첫 줄에서만 입력한다.
+  const outLeadKey = new Map<string, string>();
+  for (const r of visibleRows) {
+    if (r.poId && !outLeadKey.has(r.poId)) outLeadKey.set(r.poId, r.rowKey);
+  }
+  const poRowCount = new Map<string, number>();
+  for (const r of rows) {
+    if (r.poId) poRowCount.set(r.poId, (poRowCount.get(r.poId) ?? 0) + 1);
+  }
+  const isOutFollower = (r: EditableRow) => !!r.poId && outLeadKey.get(r.poId) !== r.rowKey;
 
   // 화면에 지금 보이는 행(찾기/숨기기/과거 이력 설정 반영)을 그대로 엑셀로 내려받는다.
   async function handleExportXlsx() {
     setIsExporting(true);
     try {
-      // 엑셀에서 열 합계를 내도 두 번 더해지지 않게, 합산 줄의 입금액은 비운다.
+      // 엑셀에서 열 합계를 내도 두 번 더해지지 않게, 합산 줄의 입금·출금액은 비운다.
       await downloadSummaryXlsx(
-        visibleRows.map((r) => (isPaymentFollower(r) ? { ...r, paidCash: "", paidCard: "" } : r)),
+        visibleRows.map((r) => ({
+          ...r,
+          ...(isPaymentFollower(r) ? { paidCash: "", paidCard: "" } : {}),
+          ...(isOutFollower(r) ? { outAmount: "" } : {}),
+        })),
         localToday()
       );
     } finally {
@@ -1031,24 +1045,38 @@ export function SummarySheetEditor({
                     </td>
 
                     <td className="px-2 py-1.5">
-                      {r.poId ? (
-                        <div className="flex items-center gap-1">
-                          <AmountInput
-                            className={`${payBoxCls(supplierPayState(r), PAYABLE_BOX)} w-24`}
-                            value={r._outAmountDraft}
-                            onChange={(v) => updateDraft(r.rowKey, "_outAmountDraft", v)}
-                            placeholder={supplierPayState(r) === "unpaid" ? amountText(r.poAmount) : undefined}
-                            title={payTitle("발주금액", supplierPayState(r), r.poAmount)}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => saveOutAmount(r)}
-                            disabled={savingKey === `out-${r.rowKey}`}
-                            className={saveBtnCls}
-                          >
-                            저장
-                          </button>
+                      {isOutFollower(r) ? (
+                        <div
+                          className={`${payBoxCls(supplierPayState(r), PAYABLE_BOX)} w-28 text-center text-neutral-500`}
+                          title="같은 발주서 — 위쪽 첫 줄에 합계 금액을 한 번만 입력합니다."
+                        >
+                          ↑ 위에 합산
                         </div>
+                      ) : r.poId ? (
+                        <>
+                          <div className="flex items-center gap-1">
+                            <AmountInput
+                              className={`${payBoxCls(supplierPayState(r), PAYABLE_BOX)} w-28`}
+                              value={r._outAmountDraft}
+                              onChange={(v) => updateDraft(r.rowKey, "_outAmountDraft", v)}
+                              placeholder={
+                                supplierPayState(r) === "unpaid" ? `미지급 ${amountText(r.poAmount)}` : undefined
+                              }
+                              title={payTitle("발주금액", supplierPayState(r), r.poAmount)}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveOutAmount(r)}
+                              disabled={savingKey === `out-${r.rowKey}`}
+                              className={saveBtnCls}
+                            >
+                              저장
+                            </button>
+                          </div>
+                          {(poRowCount.get(r.poId) ?? 0) > 1 && (
+                            <div className="mt-0.5 text-[10px] text-neutral-500">{poRowCount.get(r.poId)}줄 합계</div>
+                          )}
+                        </>
                       ) : (
                         r.outAmount ? `${Number(r.outAmount).toLocaleString("ko-KR")}원` : "-"
                       )}
