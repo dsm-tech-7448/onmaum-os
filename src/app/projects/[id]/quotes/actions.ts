@@ -15,11 +15,14 @@ import {
   statementItems,
   summaryOverrides,
   projectRequests,
+  historicalOrders,
+  dailySummaryEntries,
 } from "@/db/schema";
 import { getSession, requireAdmin } from "@/lib/auth/session";
 import { recordDeletion } from "@/lib/audit/deletion-log";
 import { syncProjectCustomerWithQuote } from "@/lib/projects/sync-customer";
 import { generateQuoteNumber } from "@/lib/quotes/quote-number";
+import { coreContactName, toPhoneCandidates, type PhoneCandidate } from "@/lib/quotes/contact-phone";
 import { advanceProjectStage } from "@/lib/projects/stage-transition";
 import type {
   QuoteDraft,
@@ -75,6 +78,48 @@ async function getProductNames(
 export async function generateNewQuoteNumber(): Promise<string> {
   await requireSession();
   return generateQuoteNumber();
+}
+
+// 담당자 이름으로 과거에 기록한 전화번호를 찾는다(전 프로젝트 견적 → Daily Summary 입력 → 과거 이력 순).
+export async function findContactPhones(contactName: string, customerName: string): Promise<PhoneCandidate[]> {
+  await requireSession();
+  const name = coreContactName(contactName);
+  if (name.length < 2) return [];
+  // 이름이 정확히 같거나 뒤에 직함이 붙은 기록("김도현 팀장")
+  const matches = (column: unknown) =>
+    sql`(replace(${column}, ' ', '') = ${name.replace(/\s/g, "")} or starts_with(trim(${column}), ${name + " "}))`;
+
+  const [fromQuotes, fromDaily, fromHistory] = await Promise.all([
+    db
+      .select({ name: quotes.contactName, phone: quotes.contactPhone, company: quotes.customerName })
+      .from(quotes)
+      .where(and(matches(quotes.contactName), sql`${quotes.contactPhone} is not null`))
+      .orderBy(desc(quotes.createdAt))
+      .limit(100),
+    db
+      .select({
+        name: dailySummaryEntries.contactName,
+        phone: sql<string | null>`coalesce(nullif(trim(${dailySummaryEntries.contactMobile}), ''), ${dailySummaryEntries.contactOffice})`,
+        company: dailySummaryEntries.customerName,
+      })
+      .from(dailySummaryEntries)
+      .where(matches(dailySummaryEntries.contactName))
+      .orderBy(sql`${dailySummaryEntries.orderDate} desc nulls last`)
+      .limit(100),
+    db
+      .select({ name: historicalOrders.contactName, phone: historicalOrders.contactPhone, company: historicalOrders.customerName })
+      .from(historicalOrders)
+      .where(and(matches(historicalOrders.contactName), sql`${historicalOrders.contactPhone} is not null`))
+      .orderBy(sql`${historicalOrders.orderDate} desc nulls last`)
+      .limit(100),
+  ]);
+
+  const records = [...fromQuotes, ...fromDaily, ...fromHistory].map((r) => ({
+    name: r.name ?? "",
+    phone: r.phone ?? "",
+    company: r.company ?? "",
+  }));
+  return toPhoneCandidates(records, customerName);
 }
 
 export async function searchProjectQuotes(

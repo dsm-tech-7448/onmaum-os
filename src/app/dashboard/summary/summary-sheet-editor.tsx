@@ -220,7 +220,8 @@ export function SummarySheetEditor({
     if (!row.statementId) return;
     setSavingKey(`pay-${row.rowKey}`);
     try {
-      await recordCustomerPayment(row.projectId, row.statementId, row._paidCashDraft, row._paidCardDraft, today());
+      const paidOn = row._paidCashDraft || row._paidCardDraft ? localToday() : "";
+      await recordCustomerPayment(row.projectId, row.statementId, row._paidCashDraft, row._paidCardDraft, paidOn);
       setRows((rs) =>
         rs.map((r) =>
           r.statementId === row.statementId
@@ -442,11 +443,27 @@ export function SummarySheetEditor({
     .filter(matchesFind)
     .sort((a, b) => (b.sortDate || "").localeCompare(a.sortDate || ""));
 
+  // 거래명세서 한 장에 여러 줄이 묶이면 입금은 명세서 단위 금액 하나다 — 화면에 보이는 첫 줄에서만
+  // 입력·표시하고 나머지 줄은 "합산"으로 둔다(2026-11-30, 두 줄에 같은 금액이 보여 각각 받아야 하는 것처럼 보였음).
+  const paymentLeadKey = new Map<string, string>();
+  for (const r of visibleRows) {
+    if (r.statementId && !paymentLeadKey.has(r.statementId)) paymentLeadKey.set(r.statementId, r.rowKey);
+  }
+  const statementRowCount = new Map<string, number>();
+  for (const r of rows) {
+    if (r.statementId) statementRowCount.set(r.statementId, (statementRowCount.get(r.statementId) ?? 0) + 1);
+  }
+  const isPaymentFollower = (r: EditableRow) => !!r.statementId && paymentLeadKey.get(r.statementId) !== r.rowKey;
+
   // 화면에 지금 보이는 행(찾기/숨기기/과거 이력 설정 반영)을 그대로 엑셀로 내려받는다.
   async function handleExportXlsx() {
     setIsExporting(true);
     try {
-      await downloadSummaryXlsx(visibleRows, localToday());
+      // 엑셀에서 열 합계를 내도 두 번 더해지지 않게, 합산 줄의 입금액은 비운다.
+      await downloadSummaryXlsx(
+        visibleRows.map((r) => (isPaymentFollower(r) ? { ...r, paidCash: "", paidCard: "" } : r)),
+        localToday()
+      );
     } finally {
       setIsExporting(false);
     }
@@ -850,14 +867,30 @@ export function SummarySheetEditor({
                     </td>
 
                     <td className="px-2 py-1.5">
-                      {r.statementId ? (
-                        <AmountInput
-                          className={`${payBoxCls(customerPayState(r), RECEIVABLE_BOX)} w-24`}
-                          value={r._paidCashDraft}
-                          onChange={(v) => updateDraft(r.rowKey, "_paidCashDraft", v)}
-                          placeholder={customerPayState(r) === "unpaid" ? amountText(r.receivableAmount) : undefined}
-                          title={payTitle("받을 금액", customerPayState(r), r.receivableAmount)}
-                        />
+                      {isPaymentFollower(r) ? (
+                        <div
+                          className={`${payBoxCls(customerPayState(r), RECEIVABLE_BOX)} w-28 text-center text-neutral-500`}
+                          title="같은 거래명세서 — 위쪽 첫 줄에 합계 금액을 한 번만 입력합니다."
+                        >
+                          ↑ 위에 합산
+                        </div>
+                      ) : r.statementId ? (
+                        <>
+                          <AmountInput
+                            className={`${payBoxCls(customerPayState(r), RECEIVABLE_BOX)} w-28`}
+                            value={r._paidCashDraft}
+                            onChange={(v) => updateDraft(r.rowKey, "_paidCashDraft", v)}
+                            placeholder={
+                              customerPayState(r) === "unpaid" ? `미수 ${amountText(r.receivableAmount)}` : undefined
+                            }
+                            title={payTitle("받을 금액", customerPayState(r), r.receivableAmount)}
+                          />
+                          {(statementRowCount.get(r.statementId) ?? 0) > 1 && (
+                            <div className="mt-0.5 text-[10px] text-neutral-500">
+                              {statementRowCount.get(r.statementId)}줄 합계
+                            </div>
+                          )}
+                        </>
                       ) : customerPayState(r) !== "none" ? (
                         <div
                           className={`rounded border px-1.5 py-1 text-right font-semibold text-red-600 ${RECEIVABLE_BOX} w-24`}
@@ -870,7 +903,9 @@ export function SummarySheetEditor({
                       )}
                     </td>
                     <td className="px-2 py-1.5">
-                      {r.statementId ? (
+                      {isPaymentFollower(r) ? (
+                        <span className="text-neutral-400">↑</span>
+                      ) : r.statementId ? (
                         <div className="flex items-center gap-1">
                           <AmountInput
                             className={`${payBoxCls(customerPayState(r), RECEIVABLE_BOX)} w-24`}

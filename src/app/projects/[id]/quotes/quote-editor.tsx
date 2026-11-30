@@ -8,9 +8,11 @@ import { blankItem } from "@/components/quote/item-rows-editor";
 import { QuoteItemRowsEditor } from "@/components/quote/quote-item-rows-editor";
 import { TierEditor, newTier } from "@/components/quote/tier-editor";
 import { exportNodeAsA4Png } from "@/lib/documents/export-a4-png";
+import { autoPickPhone, type PhoneCandidate } from "@/lib/quotes/contact-phone";
 import {
   deleteQuote,
   deleteQuoteRevision,
+  findContactPhones,
   generateNewQuoteNumber,
   getQuoteRevisions,
   loadQuoteRevision,
@@ -100,6 +102,41 @@ export function QuoteEditor({
 
   function set<K extends keyof QuoteDraft>(key: K, value: QuoteDraft[K]) {
     setDraft((d) => ({ ...d, [key]: value }));
+  }
+
+  // 담당자 이름을 직접 입력했을 때만 전화번호를 찾는다(저장된 견적을 불러올 때는 건드리지 않음).
+  const nameTypedRef = useRef(false);
+  const autoPhoneRef = useRef(""); // 자동으로 채운 번호 — 이 값이거나 빈 칸일 때만 바꾼다
+  const [phoneCandidates, setPhoneCandidates] = useState<PhoneCandidate[]>([]);
+  const debouncedContactName = useDebounced(draft.contactName, 400);
+  const debouncedCustomerName = useDebounced(draft.customerName, 400);
+
+  useEffect(() => {
+    if (!nameTypedRef.current) return;
+    let cancelled = false;
+    findContactPhones(debouncedContactName, debouncedCustomerName)
+      .then((candidates) => {
+        if (cancelled || !nameTypedRef.current) return;
+        setPhoneCandidates(candidates);
+        const picked = autoPickPhone(candidates)?.phone ?? "";
+        const previousAuto = autoPhoneRef.current;
+        autoPhoneRef.current = picked;
+        setDraft((d) =>
+          d.contactPhone === "" || d.contactPhone === previousAuto ? { ...d, contactPhone: picked } : d
+        );
+      })
+      .catch(() => {
+        // 자동 입력은 편의 기능 — 실패해도 직접 입력하면 된다.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedContactName, debouncedCustomerName]);
+
+  function resetPhoneLookup() {
+    nameTypedRef.current = false;
+    autoPhoneRef.current = "";
+    setPhoneCandidates([]);
   }
 
   function handleModeChange(mode: QuoteMode) {
@@ -202,6 +239,7 @@ export function QuoteEditor({
   async function handleLoadRevision(quoteNumber: string, rev: number) {
     const result = await loadQuoteRevision(projectId, quoteNumber, rev);
     if (!result) return;
+    resetPhoneLookup();
     setDraft(result);
     setRevision(rev);
     setSaveHint("");
@@ -286,6 +324,7 @@ export function QuoteEditor({
 
   async function handleNewQuote() {
     const quoteNumber = await generateNewQuoteNumber();
+    resetPhoneLookup();
     setDraft((d) => ({
       quoteNumber,
       mode: d.mode, // 작업 중이던 모드(단일/복수/비교)는 그대로 유지 — 번호만 새로 받는 버튼이라서
@@ -397,7 +436,10 @@ export function QuoteEditor({
         <input
           className="mb-3 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
           value={draft.contactName}
-          onChange={(e) => set("contactName", e.target.value)}
+          onChange={(e) => {
+            nameTypedRef.current = true;
+            set("contactName", e.target.value);
+          }}
           placeholder="담당자가 자주 바뀌거나 여러 명일 수 있어 매번 입력합니다"
         />
 
@@ -408,6 +450,35 @@ export function QuoteEditor({
           onChange={(e) => set("contactPhone", e.target.value)}
           placeholder="고객에게 제출되는 견적서에는 표시되지 않습니다"
         />
+        {phoneCandidates.length > 0 && (
+          <div className="mb-3 -mt-2 text-[11px] text-neutral-500">
+            <p>
+              {phoneCandidates.some((c) => c.phone === draft.contactPhone)
+                ? "기록에서 찾은 번호입니다."
+                : "이 이름의 전화번호 기록이 있습니다. 맞는 번호를 누르세요."}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {phoneCandidates.map((c) => (
+                <button
+                  key={c.phone}
+                  type="button"
+                  onClick={() => {
+                    autoPhoneRef.current = c.phone;
+                    set("contactPhone", c.phone);
+                  }}
+                  className={`rounded border px-2 py-1 ${
+                    c.phone === draft.contactPhone
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-700"
+                      : "border-neutral-300 bg-white text-neutral-700"
+                  }`}
+                >
+                  {c.phone}
+                  {c.company ? ` · ${c.company}` : ""}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {draft.id && (
           <div className="mb-3 -mt-1">
             <button
