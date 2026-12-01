@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { customerShippingAddresses, purchaseOrders, poItems, projects, quotes, quoteItems } from "@/db/schema";
 import { getSession } from "@/lib/auth/session";
 import { generatePoNumber } from "@/lib/purchase-orders/po-number";
+import { isOnlinePurchase } from "@/lib/purchase-orders/online";
 import { advanceProjectStage, assertProjectReachedStage } from "@/lib/projects/stage-transition";
 import {
   getQuoteReferenceById as getQuoteReferenceByIdShared,
@@ -417,6 +418,9 @@ export async function updatePO(projectId: string, poId: string, draft: PoDraft):
         shipReceiver: draft.shipReceiver || null,
         note: draft.note || null,
         requestNote: draft.requestNote || null,
+        ...(isOnlinePurchase(draft.payTerm)
+          ? { paidAmount: draft.paidAmount.trim() || null, paidDate: draft.paidDate || null }
+          : {}),
       })
       .where(eq(purchaseOrders.id, poId));
 
@@ -522,7 +526,9 @@ export async function savePO(
 
   // 발주일자 = 이 리비전을 저장한 날(견적서와 동일, 2026-10-30 요청: 모든 문서는 리비전한 날짜를 적용).
   // 날짜를 직접 정해야 하면 "수정 저장"(updatePO)은 입력한 날짜를 그대로 둔다.
-  const poDate = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+  // 인터넷 구매는 결제일이 곧 발주일이고, 결제 금액을 지급액으로 바로 기록한다.
+  const online = isOnlinePurchase(draft.payTerm);
+  const poDate = (online && draft.paidDate) || new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 
   const [created] = await db
     .insert(purchaseOrders)
@@ -544,6 +550,8 @@ export async function savePO(
       shipReceiver: draft.shipReceiver || null,
       note: draft.note || null,
       requestNote: draft.requestNote || null,
+      paidAmount: online ? draft.paidAmount.trim() || null : null,
+      paidDate: online ? draft.paidDate || null : null,
       createdBy: session.userId,
     })
     .returning({ id: purchaseOrders.id });

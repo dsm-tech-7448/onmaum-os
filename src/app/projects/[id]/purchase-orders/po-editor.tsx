@@ -9,6 +9,9 @@ import type { CompanyFooterInfo } from "@/components/quote/quote-preview";
 import { SupplierSearch } from "@/components/po/supplier-search";
 import { ItemRowsEditor, blankItem, newUid } from "@/components/quote/item-rows-editor";
 import { exportNodeAsA4Png } from "@/lib/documents/export-a4-png";
+import { blankPoDraft } from "@/lib/purchase-orders/blank-draft";
+import { ONLINE_PAY_TERM, isOnlinePurchase } from "@/lib/purchase-orders/online";
+import { OnlinePurchaseForm } from "./online-purchase-form";
 import {
   deleteCustomerShippingInfo,
   generateNewPoNumber,
@@ -94,6 +97,7 @@ export function PoEditor({
   const [saveShippingInfo, setSaveShippingInfo] = useState(true);
 
   const pickedItemRows = draft.items.filter((it) => it.name.trim() !== "");
+  const isOnline = isOnlinePurchase(draft.payTerm);
 
   async function refreshOrderedItemIds(quoteId: string) {
     const ids = await getOrderedQuoteItemIds(projectId, quoteId);
@@ -358,6 +362,42 @@ export function PoEditor({
     }
   }
 
+  // 공급업체 발주 ↔ 인터넷 구매 전환. 저장된 기록을 보고 있었다면 새 번호로 시작해
+  // 기존 발주서가 다른 방식으로 덮어써지지 않게 한다.
+  async function handleSwitchMode(online: boolean) {
+    if (online === isOnline) return;
+    const hasUnsaved = !draft.id && (draft.supplierName.trim() !== "" || pickedItemRows.length > 0);
+    if (hasUnsaved && !window.confirm("아직 저장하지 않은 내용이 사라집니다. 전환할까요?")) return;
+    const poNumber = draft.id ? await generateNewPoNumber() : draft.poNumber;
+    setDraft((d) => ({
+      ...blankPoDraft(poNumber),
+      quoteId: d.quoteId,
+      ...(online ? { payTerm: ONLINE_PAY_TERM, printNote: "", requestNote: "" } : { items: [blankItem("product")] }),
+    }));
+    setRevision(0);
+    setSaveHint("");
+    setSaveError("");
+    setPaymentHint("");
+    setReqDateHint("");
+    setCheckedItemIds(new Set());
+    setShowItemPicker(true);
+  }
+
+  async function handleOnlineSaved({ revision: savedRevision }: { revision: number }) {
+    setRevision(savedRevision);
+    const [revs, list] = await Promise.all([
+      getPoRevisions(projectId, draft.poNumber),
+      searchProjectPOs(projectId, searchQuery),
+    ]);
+    setRevisions(revs);
+    setPoList(list);
+    // 수정 저장을 이어서 해도 품목 줄이 중복 생성되지 않게 저장된 id로 다시 불러온다.
+    const reloaded = await loadPoRevision(projectId, draft.poNumber, savedRevision);
+    if (reloaded) setDraft(reloaded);
+    if (draft.quoteId) refreshOrderedItemIds(draft.quoteId);
+    router.refresh();
+  }
+
   async function handleNewPo() {
     const poNumber = await generateNewPoNumber();
     setDraft((d) => ({
@@ -370,8 +410,8 @@ export function PoEditor({
       receiver: "",
       poDate: new Date().toISOString().slice(0, 10),
       reqDate: "",
-      payTerm: "현금",
-      printNote: "없음",
+      payTerm: isOnline ? ONLINE_PAY_TERM : "현금",
+      printNote: isOnline ? "" : "없음",
       shipAddr: "",
       shipReceiver: "",
       note: "",
@@ -422,6 +462,24 @@ export function PoEditor({
           업체가 2~3개 품목을 함께 공급하면 아래 품목 줄을 추가하면 됩니다). 저장하면 같은
           발주번호에 새 리비전으로 쌓입니다.
         </p>
+
+        <div className="mb-4 flex gap-1 rounded-md bg-neutral-100 p-1">
+          {[
+            { online: false, label: "공급업체 발주" },
+            { online: true, label: "🛒 인터넷 구매" },
+          ].map((m) => (
+            <button
+              key={m.label}
+              type="button"
+              onClick={() => handleSwitchMode(m.online)}
+              className={`flex-1 rounded px-2 py-1.5 text-xs ${
+                isOnline === m.online ? "bg-[#8E1F3B] font-bold text-white" : "text-neutral-600"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
 
         <div className="mb-4 rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-3">
           <label className="mb-1 block text-xs font-medium text-neutral-700">어느 견적서에 대한 발주인가요?</label>
@@ -477,6 +535,26 @@ export function PoEditor({
           )}
         </div>
 
+        {isOnline ? (
+          <>
+            <div className="mb-3 flex items-center justify-between text-xs text-neutral-500">
+              <span>관리번호 {draft.poNumber}</span>
+              <button type="button" onClick={handleNewPo} className="text-[11px] underline">
+                새 구매 입력
+              </button>
+            </div>
+            <OnlinePurchaseForm
+              key={draft.poNumber}
+              projectId={projectId}
+              draft={draft}
+              setDraft={setDraft}
+              quote={showQuotePicker ? null : selectedQuote}
+              orderedItemIds={orderedItemIds}
+              onSaved={handleOnlineSaved}
+            />
+          </>
+        ) : (
+          <>
         {selectedQuote && !showQuotePicker && selectedQuote.items.length > 0 && (
           <div className="mb-4 rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-3">
             <div className="mb-1 flex items-center justify-between">
@@ -826,8 +904,11 @@ export function PoEditor({
           </div>
         )}
 
+          </>
+        )}
+
         <h3 className="mb-2 mt-5 border-b border-neutral-100 pb-1 text-[13px] font-semibold text-[#8E1F3B]">
-          저장된 발주서 찾기 (이 프로젝트)
+          저장된 발주서 · 인터넷 구매 찾기 (이 프로젝트)
         </h3>
         <input
           className="mb-2 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
@@ -857,6 +938,8 @@ export function PoEditor({
           ))}
         </div>
 
+        {!isOnline && (
+          <>
         <h3 className="mb-2 mt-5 border-b border-neutral-100 pb-1 text-[13px] font-semibold text-[#8E1F3B]">
           품목
         </h3>
@@ -898,12 +981,36 @@ export function PoEditor({
         >
           {isExporting ? "이미지 생성 중..." : "이미지로 저장 (PNG, A4)"}
         </button>
+          </>
+        )}
       </div>
 
       <div className="flex flex-1 justify-center">
-        <div ref={previewRef}>
-          <PoPreview draft={draft} revision={revision || 1} logo={logo} company={company} />
-        </div>
+        {isOnline ? (
+          <div className="h-fit w-full max-w-md rounded-xl border border-neutral-200 bg-white p-6 text-sm">
+            <h2 className="mb-3 font-bold text-[#8E1F3B]">🛒 인터넷 구매 내역</h2>
+            <p className="mb-1">사이트: {draft.supplierName || "-"}</p>
+            <p className="mb-1">
+              결제 금액: {draft.paidAmount ? `${Math.round(Number(draft.paidAmount)).toLocaleString("ko-KR")}원` : "-"}
+            </p>
+            <p className="mb-3">견적: {selectedQuote?.quoteNumber ?? "-"}</p>
+            <ul className="list-disc pl-5 text-neutral-700">
+              {pickedItemRows.map((it) => (
+                <li key={it.uid}>
+                  {it.name} · {Number(it.qty || 0).toLocaleString()}
+                  {it.unit || "개"}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 text-xs text-neutral-500">
+              업체에 보내는 발주서가 아니라 내부 기록입니다. 결제 금액은 Summary의 출금과 매입에 반영됩니다.
+            </p>
+          </div>
+        ) : (
+          <div ref={previewRef}>
+            <PoPreview draft={draft} revision={revision || 1} logo={logo} company={company} />
+          </div>
+        )}
       </div>
     </div>
   );
