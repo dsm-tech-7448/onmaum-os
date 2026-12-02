@@ -10,16 +10,11 @@ import {
   transactionStatements,
   production,
   taxInvoices,
-  notificationLog,
   projectRequests,
   summaryOverrides,
   historicalOrders,
 } from "@/db/schema";
 import { getNextStage } from "@/lib/projects/stage-transition";
-
-// drafts/actions.ts의 DRAFT_SENT_TYPE과 반드시 같은 문자열이어야 한다("use server" 파일은
-// 함수 외 값을 export할 수 없어 상수를 공유하지 못하고 여기서 그대로 반복한다).
-const DRAFT_SENT_TYPE = "시안발송";
 
 // 이 기간 이상 같은 단계에 머물면 "지연 의심"으로 본다 — project_stage_log가 이 용도로
 // 이미 설계돼 있었다("3일 이상 같은 단계에 머무름 = 지연 의심" 스키마 주석 참고).
@@ -281,46 +276,6 @@ export async function getProjectsByPendingStage(): Promise<PendingStageGroup[]> 
   }
 
   return Array.from(groups.values()).sort((a, b) => a.stageSortOrder - b.stageSortOrder);
-}
-
-export type UnsentDraft = { projectId: string; projectNumber: string; customerName: string };
-
-// 시안 발송은 진행 단계를 막지 않는 별도 액션이라 위 그룹핑에 안 잡힌다 — 시안이 필요한
-// 프로젝트가 3단계(인쇄 시안 작성중) 이상 진행됐는데 notificationLog에 "시안발송" 기록이
-// 하나도 없으면 표시한다.
-export async function getUnsentDrafts(): Promise<UnsentDraft[]> {
-  const rows = await db
-    .select({
-      projectId: projects.id,
-      projectNumber: projects.projectNumber,
-      customerName: customers.companyName,
-      currentStageSortOrder: projectStages.sortOrder,
-    })
-    .from(projects)
-    .innerJoin(customers, eq(projects.customerId, customers.id))
-    .leftJoin(projectStages, eq(projects.currentStageId, projectStages.id))
-    .where(eq(projects.requiresDraft, true));
-
-  const candidates = rows.filter((r) => (r.currentStageSortOrder ?? 0) >= 3);
-  if (candidates.length === 0) return [];
-
-  const sentLogs = await db
-    .select({ projectId: notificationLog.projectId })
-    .from(notificationLog)
-    .where(
-      and(
-        inArray(
-          notificationLog.projectId,
-          candidates.map((c) => c.projectId)
-        ),
-        eq(notificationLog.type, DRAFT_SENT_TYPE)
-      )
-    );
-  const sentSet = new Set(sentLogs.map((s) => s.projectId));
-
-  return candidates
-    .filter((c) => !sentSet.has(c.projectId))
-    .map((c) => ({ projectId: c.projectId, projectNumber: c.projectNumber, customerName: c.customerName }));
 }
 
 export type UnpaidSupplier = {

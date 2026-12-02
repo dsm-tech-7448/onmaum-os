@@ -1,6 +1,5 @@
 import {
   getProjectsByPendingStage,
-  getUnsentDrafts,
   getUnpaidSuppliers,
   getMissingCustomerPayments,
   getOutstandingBalances,
@@ -19,7 +18,7 @@ import { getSummaryRows, type SummaryRow } from "./summary-sheet";
 // 카드 구성(사용자가 명시적으로 요청한 7개 — 견적 발송/시안 발송/발주서 작성/거래명세서
 // 발송/영수증 발행/배송/미입금, 2026-09-03 확정):
 // - 견적 발송: 다음 단계가 "2. 견적 발송"인 프로젝트 (아직 견적을 못 보낸 것)
-// - 시안 발송: getUnsentDrafts() (시안은 작성됐지만 "고객에게 발송" 안 누른 것)
+// - (시안 발송 카드는 2026-12-02 삭제 — 시안 화면에서 발송/확정 절차를 없애고 "확정 시안 저장"으로 바꿨다)
 // - 발주서 작성: 발주서가 아예 없는 활성 프로젝트 (getProjectsMissingPO — 거래명세서를
 //   발주보다 먼저 보내는 경우가 있어 "다음 단계=5"로는 못 잡는다, 2026-09-03)
 // - 거래명세서 발송: 다음 단계가 "6. 거래명세서 발송"인 프로젝트
@@ -31,7 +30,6 @@ import { getSummaryRows, type SummaryRow } from "./summary-sheet";
 // 3~4단계(시안 작성중/시안 확정 대기)는 사용자가 요청한 6개 항목에 없어 카드가 없다.
 export type SummaryCounts = {
   quoteSent: number;
-  draftSent: number;
   poPending: number;
   statementPending: number;
   receiptPending: number;
@@ -116,7 +114,6 @@ export async function getDashboardSummary(): Promise<{
   upcomingPeakSeason: UpcomingPeakSeasonCustomer[];
 }> {
   const pendingGroups = await getProjectsByPendingStage();
-  const unsentDrafts = await getUnsentDrafts();
   const unpaidSuppliers = await getUnpaidSuppliers();
   const missingPayments = await getMissingCustomerPayments();
   const outstanding = await getOutstandingBalances();
@@ -137,7 +134,6 @@ export async function getDashboardSummary(): Promise<{
 
   const counts: SummaryCounts = {
     quoteSent: countByStage(2),
-    draftSent: unsentDrafts.length,
     poPending: missingPO.length,
     statementPending: countByStage(6),
     receiptPending: countByStage(7),

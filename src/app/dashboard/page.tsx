@@ -56,9 +56,8 @@ export default async function DashboardPage() {
         </div>
 
         <h2 className="mb-3 text-sm font-semibold text-neutral-900">오늘의 할 일 (To Do)</h2>
-        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           <KpiCard label="견적 발송" count={counts.quoteSent} href="/dashboard/quotes-in-progress" color="blue" />
-          <KpiCard label="시안 발송" count={counts.draftSent} href="/dashboard/draft-sent" color="indigo" />
           <KpiCard label="발주서 작성" count={counts.poPending} href="/dashboard/po-pending" color="violet" />
           <KpiCard
             label="거래명세서 발송"

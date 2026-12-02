@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth/session";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { DraftEditor } from "./draft-editor";
-import { listDraftRevisions, listDraftNotifications, getInitialQuoteReference } from "./actions";
+import { listDraftRevisions, getInitialQuoteReference } from "./actions";
 
 export default async function ProjectDraftsPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
@@ -28,9 +28,8 @@ export default async function ProjectDraftsPage({ params }: { params: Promise<{ 
     );
   }
 
-  const [revisions, notifications, quoteReference] = await Promise.all([
+  const [revisions, quoteReference] = await Promise.all([
     listDraftRevisions(projectId),
-    listDraftNotifications(projectId),
     getInitialQuoteReference(projectId),
   ]);
 
@@ -38,7 +37,6 @@ export default async function ProjectDraftsPage({ params }: { params: Promise<{ 
     <DraftEditor
       projectId={projectId}
       initialRevisions={revisions}
-      initialNotifications={notifications}
       initialQuoteReference={quoteReference}
     />
   );

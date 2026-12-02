@@ -1,8 +1,8 @@
 "use server";
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { drafts, draftImages, projects, customers, notificationLog, quotes } from "@/db/schema";
+import { drafts, draftImages, projects, quotes } from "@/db/schema";
 import { getSession } from "@/lib/auth/session";
 import { advanceProjectStage } from "@/lib/projects/stage-transition";
 import {
@@ -13,7 +13,6 @@ import {
 import type {
   DraftImageDraft,
   DraftRevisionSummary,
-  NotificationLogSummary,
   QuoteReferenceSummary,
   QuoteSearchResult,
 } from "@/lib/drafts/types";
@@ -34,8 +33,6 @@ export async function getQuoteReferenceByNumber(
 ): Promise<QuoteReferenceSummary | null> {
   return getQuoteReferenceByNumberShared(projectId, quoteNumber);
 }
-
-const DRAFT_SENT_TYPE = "시안발송";
 
 async function requireSession() {
   const session = await getSession();
@@ -128,6 +125,10 @@ export async function saveDraft(
       revision: nextRevision,
       note: note || null,
       quoteId,
+      // 시안 발송·고객 확정 절차는 앱에서 하지 않는다(고객과는 앱 밖에서 주고받음) — 저장하는 시안은 곧 확정된 시안이다.
+      isConfirmed: true,
+      confirmedAt: new Date(),
+      confirmedBy: session.userId,
       createdBy: session.userId,
     })
     .returning({ id: drafts.id });
@@ -141,93 +142,10 @@ export async function saveDraft(
     }))
   );
 
-  // 시안을 처음 저장하면(= 아직 "시안 작성중" 단계에 도달하지 않았으면) 단계를 전환한다.
-  await advanceProjectStage(projectId, "draft_wip", session.userId);
+  // 확정 시안을 저장하면 "고객 시안 확정" 단계로 넘긴다(이미 도달했으면 아무 일도 없음).
+  await advanceProjectStage(projectId, "draft_confirmed", session.userId);
 
   return { revision: nextRevision };
-}
-
-export async function confirmDraftRevision(projectId: string, draftId: string): Promise<void> {
-  const session = await requireSession();
-
-  const [draft] = await db
-    .select({ id: drafts.id, projectId: drafts.projectId })
-    .from(drafts)
-    .where(and(eq(drafts.id, draftId), eq(drafts.projectId, projectId)))
-    .limit(1);
-  if (!draft) throw new Error("시안 리비전을 찾을 수 없습니다.");
-
-  // 프로젝트당 확정 리비전은 최대 1개만 유지.
-  await db
-    .update(drafts)
-    .set({ isConfirmed: false, confirmedAt: null, confirmedBy: null })
-    .where(and(eq(drafts.projectId, projectId), eq(drafts.isConfirmed, true)));
-
-  await db
-    .update(drafts)
-    .set({ isConfirmed: true, confirmedAt: new Date(), confirmedBy: session.userId })
-    .where(eq(drafts.id, draftId));
-
-  await advanceProjectStage(projectId, "draft_confirmed", session.userId);
-}
-
-export async function listDraftNotifications(projectId: string): Promise<NotificationLogSummary[]> {
-  await requireSession();
-
-  const rows = await db
-    .select()
-    .from(notificationLog)
-    .where(and(eq(notificationLog.projectId, projectId), eq(notificationLog.type, DRAFT_SENT_TYPE)))
-    .orderBy(desc(notificationLog.createdAt));
-
-  return rows.map((r) => ({
-    id: r.id,
-    channel: r.channel,
-    type: r.type,
-    messageContent: r.messageContent,
-    status: r.status,
-    sentAt: r.sentAt ? r.sentAt.toISOString() : null,
-    createdAt: r.createdAt.toISOString(),
-  }));
-}
-
-// 실제 카카오/문자/이메일 발송 연동은 아직 없다 — production의 배송일정안내와 같은 패턴으로,
-// "고객에게 보냈다"는 이력만 notification_log에 남긴다(재발송 시 매번 새 행 추가, 멱등 처리 없음).
-export async function sendDraftToCustomer(projectId: string, draftId: string): Promise<void> {
-  await requireSession();
-
-  const [draft] = await db
-    .select({ id: drafts.id, revision: drafts.revision })
-    .from(drafts)
-    .where(and(eq(drafts.id, draftId), eq(drafts.projectId, projectId)))
-    .limit(1);
-  if (!draft) throw new Error("시안 리비전을 찾을 수 없습니다.");
-
-  const [project] = await db
-    .select({ projectNumber: projects.projectNumber, customerId: projects.customerId })
-    .from(projects)
-    .where(eq(projects.id, projectId))
-    .limit(1);
-  if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
-
-  const [customer] = await db
-    .select({ companyName: customers.companyName })
-    .from(customers)
-    .where(eq(customers.id, project.customerId))
-    .limit(1);
-
-  const messageContent = `[${customer?.companyName ?? "고객"}] ${project.projectNumber} 인쇄 시안(Rev.${String(
-    draft.revision
-  ).padStart(2, "0")})이 발송되었습니다. 시안 주의사항을 함께 확인 후 확정 여부를 회신해 주세요.`;
-
-  await db.insert(notificationLog).values({
-    customerId: project.customerId,
-    projectId,
-    channel: "internal",
-    type: DRAFT_SENT_TYPE,
-    messageContent,
-    status: "pending", // 실제 발송 연동 전 — 이력 생성까지만
-  });
 }
 
 // 페이지를 열었을 때 기본으로 보여줄 견적 — 이 프로젝트에서 가장 최근에 저장한 시안

@@ -5,16 +5,12 @@ import { useRouter } from "next/navigation";
 import type {
   DraftImageDraft,
   DraftRevisionSummary,
-  NotificationLogSummary,
   QuoteReferenceSummary,
   QuoteSearchResult,
 } from "@/lib/drafts/types";
 import {
   saveDraft,
-  confirmDraftRevision,
   listDraftRevisions,
-  sendDraftToCustomer,
-  listDraftNotifications,
   searchQuotesForDraftLink,
   getQuoteReferenceByNumber,
 } from "./actions";
@@ -39,24 +35,19 @@ function useDebounced<T>(value: T, delayMs: number) {
 export function DraftEditor({
   projectId,
   initialRevisions,
-  initialNotifications,
   initialQuoteReference,
 }: {
   projectId: string;
   initialRevisions: DraftRevisionSummary[];
-  initialNotifications: NotificationLogSummary[];
   initialQuoteReference: QuoteReferenceSummary | null;
 }) {
   const router = useRouter();
   const [revisions, setRevisions] = useState<DraftRevisionSummary[]>(initialRevisions);
-  const [notifications, setNotifications] = useState<NotificationLogSummary[]>(initialNotifications);
   const [note, setNote] = useState("");
   const [images, setImages] = useState<DraftImageDraft[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [saveHint, setSaveHint] = useState("");
   const [saveError, setSaveError] = useState("");
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [sendingId, setSendingId] = useState<string | null>(null);
 
   // 이 시안이 어느 견적서에 대한 것인지 — 명시적으로 "불러오기"해야 선택된다.
   const [selectedQuote, setSelectedQuote] = useState<QuoteReferenceSummary | null>(initialQuoteReference);
@@ -121,19 +112,6 @@ export function DraftEditor({
     }
   }
 
-  async function handleConfirm(draftId: string) {
-    setConfirmingId(draftId);
-    try {
-      await confirmDraftRevision(projectId, draftId);
-      setRevisions(await listDraftRevisions(projectId));
-      router.refresh();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "확정에 실패했습니다.");
-    } finally {
-      setConfirmingId(null);
-    }
-  }
-
   // 견적 참고 정보에서 상품명을 뽑아온다 — 품목 줄이 있으면 그 이름, compare 모드면
   // compareProductName, 견적이 아직 없으면 "상품"으로 대체.
   const productNameForFile =
@@ -169,30 +147,19 @@ export function DraftEditor({
     document.body.removeChild(a);
   }
 
-  async function handleSend(draftId: string) {
-    setSendingId(draftId);
-    try {
-      await sendDraftToCustomer(projectId, draftId);
-      setNotifications(await listDraftNotifications(projectId));
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "발송에 실패했습니다.");
-    } finally {
-      setSendingId(null);
-    }
-  }
-
   return (
     <div className="flex items-start gap-6">
       <div className="w-[420px] shrink-0 rounded-xl border border-neutral-200 bg-white p-5">
-        <h2 className="mb-1 text-sm font-semibold text-neutral-900">시안 작성</h2>
+        <h2 className="mb-1 text-sm font-semibold text-neutral-900">확정 시안 저장</h2>
         <p className="mb-4 text-xs text-neutral-500">
-          이미지를 올리고 저장하면 새 리비전으로 쌓입니다. 고객이 최종 확정한 리비전에서
-          &ldquo;이 리비전으로 확정&rdquo;을 누르면 프로젝트가 &ldquo;고객 시안 확정&rdquo; 단계로 넘어갑니다.
+          고객과 확정한 시안 이미지를 올려 저장해 두는 화면입니다. 저장하면 곧 확정된 시안으로 기록되고
+          프로젝트가 &ldquo;고객 시안 확정&rdquo; 단계로 넘어갑니다. 시안이 필요한 상품만 이미지마다 상품명을
+          골라 저장하세요. 상품이 여러 개면 따로따로 여러 번 저장해도 됩니다.
         </p>
 
         <div className="mb-4 rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-3">
           <label className="mb-1 block text-xs font-medium text-neutral-700">
-            어느 견적서에 대한 시안인가요?
+            어느 견적서의 시안인가요?
           </label>
           {selectedQuote && !showQuotePicker ? (
             <div className="flex items-center justify-between rounded-md bg-white px-2.5 py-2 text-xs">
@@ -264,7 +231,8 @@ export function DraftEditor({
                 <img src={img.imageDataUrl} alt="" className="h-14 w-14 rounded object-cover" />
                 <input
                   className="flex-1 rounded border border-neutral-300 px-2 py-1 text-xs"
-                  placeholder="설명 (예: 정면, 컬러 옵션 A)"
+                  placeholder="어느 상품의 시안인지 (예: 제브라 블렛 볼펜 · 정면)"
+                  list="draft-product-names"
                   value={img.caption}
                   onChange={(e) => updateCaption(img.uid, e.target.value)}
                 />
@@ -280,11 +248,19 @@ export function DraftEditor({
           </div>
         )}
 
+        <datalist id="draft-product-names">
+          {(selectedQuote?.items ?? [])
+            .filter((it) => it.lineType === "product" && it.name.trim() !== "")
+            .map((it, i) => (
+              <option key={i} value={it.name} />
+            ))}
+        </datalist>
+
         <label className="mb-1 block text-xs font-medium text-neutral-700">메모</label>
         <textarea
           rows={3}
           className="mb-3 w-full rounded-md border border-neutral-300 px-3 py-2 text-xs"
-          placeholder="예: 1차 시안 - 로고 사이즈 조정 필요"
+          placeholder="예: 로고 위치 변경 후 최종 확정"
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
@@ -295,7 +271,7 @@ export function DraftEditor({
           disabled={isSaving || images.length === 0 || !selectedQuote}
           className="w-full rounded-md bg-[#2f7a4a] px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
         >
-          {isSaving ? "저장 중..." : "💾 이 시안 저장 (새 리비전으로 기록)"}
+          {isSaving ? "저장 중..." : "💾 확정 시안 저장"}
         </button>
         {!selectedQuote && (
           <p className="mt-1 text-[11px] text-red-600">먼저 위에서 견적서를 불러와야 저장할 수 있습니다.</p>
@@ -303,18 +279,6 @@ export function DraftEditor({
         {saveHint && <p className="mt-1 text-[11px] text-neutral-500">{saveHint}</p>}
         {saveError && <p className="mt-1 text-[11px] text-red-600">{saveError}</p>}
 
-        <div className="mt-5 border-t border-neutral-200 pt-4">
-          <h3 className="mb-2 text-xs font-semibold text-neutral-900">시안 주의사항 (고객 발송용)</h3>
-          <p className="mb-2 text-[11px] text-neutral-500">
-            &ldquo;고객에게 발송&rdquo; 시 이 안내문도 함께 전달해주세요.
-          </p>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/branding/draft-notice.png"
-            alt="시안 주의사항"
-            className="w-full rounded-md border border-neutral-200"
-          />
-        </div>
       </div>
 
       <div className="flex-1">
@@ -376,19 +340,17 @@ export function DraftEditor({
           </p>
         )}
 
-        <h2 className="mb-3 text-sm font-semibold text-neutral-900">리비전 이력</h2>
+        <h2 className="mb-3 text-sm font-semibold text-neutral-900">저장된 확정 시안</h2>
         {visibleRevisions.length === 0 ? (
           <p className="text-sm text-neutral-400">
-            {selectedQuote ? "이 견적서에 대해 아직 저장된 시안이 없습니다." : "아직 저장된 시안이 없습니다."}
+            {selectedQuote ? "이 견적서에 대해 아직 저장된 확정 시안이 없습니다." : "아직 저장된 시안이 없습니다."}
           </p>
         ) : (
           <div className="flex flex-col gap-3">
             {visibleRevisions.map((rev) => (
               <div
                 key={rev.id}
-                className={`rounded-xl border p-4 ${
-                  rev.isConfirmed ? "border-[#8E1F3B] bg-[#fdf7f9]" : "border-neutral-200 bg-white"
-                }`}
+                className="rounded-xl border border-neutral-200 bg-white p-4"
               >
                 <div className="mb-2 flex items-center justify-between">
                   <div className="flex items-center gap-2 text-sm">
@@ -401,33 +363,8 @@ export function DraftEditor({
                         minute: "2-digit",
                       })}
                     </span>
-                    {rev.isConfirmed && (
-                      <span className="rounded-full bg-[#8E1F3B] px-2 py-0.5 text-[11px] font-medium text-white">
-                        확정됨
-                      </span>
-                    )}
                     {rev.quoteNumber && (
                       <span className="text-[11px] text-neutral-400">· {rev.quoteNumber}</span>
-                    )}
-                  </div>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSend(rev.id)}
-                      disabled={sendingId === rev.id}
-                      className="rounded-md border border-[#8E1F3B] px-3 py-1 text-xs font-medium text-[#8E1F3B] disabled:opacity-50"
-                    >
-                      {sendingId === rev.id ? "발송 중..." : "📤 고객에게 발송"}
-                    </button>
-                    {!rev.isConfirmed && (
-                      <button
-                        type="button"
-                        onClick={() => handleConfirm(rev.id)}
-                        disabled={confirmingId === rev.id}
-                        className="rounded-md bg-[#8E1F3B] px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
-                      >
-                        {confirmingId === rev.id ? "확정 중..." : "이 리비전으로 확정"}
-                      </button>
                     )}
                   </div>
                 </div>
@@ -457,26 +394,6 @@ export function DraftEditor({
           </div>
         )}
 
-        <h2 className="mb-3 mt-6 text-sm font-semibold text-neutral-900">발송 이력</h2>
-        {notifications.length === 0 ? (
-          <p className="text-sm text-neutral-400">아직 고객에게 발송한 이력이 없습니다.</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {notifications.map((n) => (
-              <div key={n.id} className="rounded-xl border border-neutral-200 bg-white p-3 text-sm">
-                <div className="mb-1 text-[11px] text-neutral-400">
-                  {new Date(n.createdAt).toLocaleString("ko-KR", {
-                    month: "2-digit",
-                    day: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </div>
-                <p className="text-xs text-neutral-600">{n.messageContent}</p>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

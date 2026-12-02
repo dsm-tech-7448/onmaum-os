@@ -8,7 +8,7 @@ export function ProjectTabs({ projectId, showDrafts }: { projectId: string; show
 
   const tabs = [
     { href: `/projects/${projectId}/quotes`, label: "견적서 작성" },
-    ...(showDrafts ? [{ href: `/projects/${projectId}/drafts`, label: "시안 작성" }] : []),
+    ...(showDrafts ? [{ href: `/projects/${projectId}/drafts`, label: "확정 시안" }] : []),
     { href: `/projects/${projectId}/purchase-orders`, label: "발주서 작성" },
     { href: `/projects/${projectId}/transaction-statements`, label: "거래명세서 발송" },
     { href: `/projects/${projectId}/tax-invoices`, label: "세금계산서 발행" },
