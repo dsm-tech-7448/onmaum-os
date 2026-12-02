@@ -23,6 +23,7 @@ import { recordDeletion } from "@/lib/audit/deletion-log";
 import { syncProjectCustomerWithQuote } from "@/lib/projects/sync-customer";
 import { generateQuoteNumber } from "@/lib/quotes/quote-number";
 import { coreContactName, toPhoneCandidates, type PhoneCandidate } from "@/lib/quotes/contact-phone";
+import { summarizeProductNames } from "@/lib/quotes/compare-products";
 import { advanceProjectStage } from "@/lib/projects/stage-transition";
 import type {
   QuoteDraft,
@@ -54,14 +55,20 @@ async function getProductNames(
       name: quoteItems.name,
       lineType: quoteItems.lineType,
       sortOrder: quoteItems.sortOrder,
+      tierId: quoteItems.tierId,
     })
     .from(quoteItems)
-    .where(and(inArray(quoteItems.quoteId, quoteIds), sql`${quoteItems.tierId} is null`))
+    .where(inArray(quoteItems.quoteId, quoteIds))
     .orderBy(quoteItems.sortOrder);
 
   const firstProduct = new Map<string, string>();
   const firstAny = new Map<string, string>();
+  const tierProducts = new Map<string, string[]>(); // 비교견적(2026-12-02): 공통 상품명이 비어 있으면 비교안들의 상품명으로 대신한다
   for (const row of itemRows) {
+    if (row.tierId) {
+      if (row.lineType === "product") tierProducts.set(row.quoteId, [...(tierProducts.get(row.quoteId) ?? []), row.name]);
+      continue;
+    }
     if (!firstAny.has(row.quoteId)) firstAny.set(row.quoteId, row.name);
     if (row.lineType === "product" && !firstProduct.has(row.quoteId)) {
       firstProduct.set(row.quoteId, row.name);
@@ -70,7 +77,13 @@ async function getProductNames(
 
   for (const id of quoteIds) {
     const compareName = compareNames.get(id);
-    result.set(id, (compareName && compareName.trim()) || firstProduct.get(id) || firstAny.get(id) || "");
+    result.set(
+      id,
+      (compareName && compareName.trim()) ||
+        firstProduct.get(id) ||
+        firstAny.get(id) ||
+        summarizeProductNames(tierProducts.get(id) ?? [])
+    );
   }
   return result;
 }

@@ -1,6 +1,7 @@
 import "./quote-preview.css";
 import { fmt, num, numberToKorean } from "@/lib/quotes/korean-amount";
 import type { QuoteDraft, QuoteItemDraft } from "@/lib/quotes/types";
+import { isProductComparison } from "@/lib/quotes/compare-products";
 
 type CalcRow = QuoteItemDraft & { qtyNum: number; priceNum: number; amt: number; vatAmt: number };
 
@@ -290,6 +291,8 @@ function QuoteComparePreview({
     return { uid: tier.uid, ...c, headQty: productRow?.qtyNum ?? 0, headUnit: productRow?.unit || "개" };
   });
   const subtotalRowCount = tierBlocks.filter((b) => b.rows.length > 1).length;
+  // 비교안마다 상품이 다르면 "상품별 비교" — 안내 문구를 바꾸고 안과 안 사이를 선으로 나눈다(2026-12-02).
+  const productCompare = isProductComparison(draft.tiers);
   const productName = draft.compareProductName || "(품목명 미입력)";
   // 구간 공통 이미지(mainImageDataUrl) + 필요하면 품목 줄마다 따로 넣은 이미지도 함께 보여준다.
   const productImages = [
@@ -305,7 +308,7 @@ function QuoteComparePreview({
       <div className="top-info">
         <div className="customer-block">
           <p className="to">{draft.customerName || "(고객사 미입력)"} 귀하</p>
-          <p className="desc">아래와 같이 수량 구간별로 견적합니다.</p>
+          <p className="desc">{productCompare ? "아래와 같이 상품별로 견적합니다." : "아래와 같이 수량 구간별로 견적합니다."}</p>
         </div>
         <table className="meta-table" style={{ width: "auto" }}>
           <tbody>
@@ -365,7 +368,7 @@ function QuoteComparePreview({
               ...block.rows.map((r, i) => {
                 const idx = offset + i;
                 return (
-                  <tr key={r.uid}>
+                  <tr key={r.uid} className={productCompare && blockIdx > 0 && i === 0 ? "tier-first" : undefined}>
                     <td className="code">{r.code || (idx === 0 ? draft.compareProductCode : "")}</td>
                     <td className="itemname">{r.name || (idx === 0 ? productName : "")}</td>
                     <td>{r.spec || (idx === 0 ? draft.compareProductSpec : "")}</td>

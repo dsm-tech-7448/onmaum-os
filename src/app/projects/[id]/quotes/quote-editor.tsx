@@ -9,6 +9,7 @@ import { QuoteItemRowsEditor } from "@/components/quote/quote-item-rows-editor";
 import { TierEditor, newTier } from "@/components/quote/tier-editor";
 import { exportNodeAsA4Png } from "@/lib/documents/export-a4-png";
 import { autoPickPhone, type PhoneCandidate } from "@/lib/quotes/contact-phone";
+import { compareTierProductNames } from "@/lib/quotes/compare-products";
 import {
   deleteQuote,
   deleteQuoteRevision,
@@ -361,7 +362,10 @@ export function QuoteEditor({
       // 품목 줄(lineType='product')이 실제 상품명 — 옵션 줄(추가 비용 등)이 배열 순서상
       // 먼저 올 수도 있어서 items[0]에 기대지 않고 명시적으로 찾는다.
       const productItem = draft.items.find((it) => it.lineType === "product") ?? draft.items[0];
-      const productName = draft.mode === "compare" ? draft.compareProductName : productItem?.name || "상품";
+      const productName =
+        draft.mode === "compare"
+          ? draft.compareProductName || compareTierProductNames(draft.tiers)
+          : productItem?.name || "상품";
       const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, "").trim();
       // 견적번호(QT-...)는 문서 식별용으로 그대로 두고, 다운로드 파일명만 한글로 바꿔
       // 보여준다(2026-09-10) — 견적번호 필드 자체는 QT- 접두사를 유지해달라는 피드백.
@@ -419,8 +423,8 @@ export function QuoteEditor({
         </div>
         {draft.mode === "compare" && (
           <p className="mb-3 text-[11px] text-neutral-500">
-            같은 상품을 수량 구간별로 비교할 때 사용합니다. 상품 정보는 한 번만 입력하고, 수량·단가만
-            구간별로 추가하세요.
+            여러 안을 나란히 비교할 때 사용합니다. 같은 상품의 수량별 비교뿐 아니라 서로 다른
+            상품끼리의 비교도 됩니다 — 비교안마다 코드·품명·규격과 수량·단가를 입력하세요.
           </p>
         )}
 
@@ -671,8 +675,11 @@ export function QuoteEditor({
         {draft.mode === "compare" ? (
           <>
             <h3 className="mb-2 mt-5 border-b border-neutral-100 pb-1 text-[13px] font-semibold text-[#8E1F3B]">
-              상품 정보 (구간 공통)
+              공통 상품 정보 (선택)
             </h3>
+            <p className="mb-2 text-[11px] text-neutral-400">
+              같은 상품을 수량별로 비교할 때만 쓰세요. 상품별로 비교하면 비워 두고 아래 비교안마다 입력합니다.
+            </p>
             <label className="mb-1 block text-xs font-medium text-neutral-700">상품코드</label>
             <input
               className="mb-2 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
@@ -694,7 +701,7 @@ export function QuoteEditor({
             />
 
             <h3 className="mb-2 mt-4 border-b border-neutral-100 pb-1 text-[13px] font-semibold text-[#8E1F3B]">
-              수량 구간
+              비교안
             </h3>
             <TierEditor
               tiers={draft.tiers}

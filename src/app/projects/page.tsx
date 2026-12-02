@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth/session";
 import { db } from "@/db";
 import { projects, projectStages, customers, quotes, quoteItems } from "@/db/schema";
 import { StageProgress } from "@/components/stage-progress";
+import { summarizeProductNames } from "@/lib/quotes/compare-products";
 
 // 같은 고객사가 프로젝트를 여러 건 진행할 때(예: 같은 기관이 다른 상품을 여러 번 문의)
 // 목록에서 구분이 안 된다는 요청(2026-09-29) — 프로젝트별로 가장 최근 견적의 상품명을
@@ -39,22 +40,25 @@ async function getProjectProductNames(projectIds: string[]): Promise<Map<string,
       quoteId: quoteItems.quoteId,
       name: quoteItems.name,
       lineType: quoteItems.lineType,
+      tierId: quoteItems.tierId,
     })
     .from(quoteItems)
     .where(
-      and(
-        inArray(
-          quoteItems.quoteId,
-          latestQuotes.map((q) => q.id)
-        ),
-        sql`${quoteItems.tierId} is null`
+      inArray(
+        quoteItems.quoteId,
+        latestQuotes.map((q) => q.id)
       )
     )
     .orderBy(quoteItems.sortOrder);
 
   const firstProduct = new Map<string, string>();
   const firstAny = new Map<string, string>();
+  const tierProducts = new Map<string, string[]>(); // 비교견적(2026-12-02): 공통 상품명이 비어 있으면 비교안들의 상품명으로 대신한다
   for (const row of itemRows) {
+    if (row.tierId) {
+      if (row.lineType === "product") tierProducts.set(row.quoteId, [...(tierProducts.get(row.quoteId) ?? []), row.name]);
+      continue;
+    }
     if (!firstAny.has(row.quoteId)) firstAny.set(row.quoteId, row.name);
     if (row.lineType === "product" && !firstProduct.has(row.quoteId)) {
       firstProduct.set(row.quoteId, row.name);
@@ -62,7 +66,11 @@ async function getProjectProductNames(projectIds: string[]): Promise<Map<string,
   }
 
   for (const q of latestQuotes) {
-    const name = (q.compareProductName && q.compareProductName.trim()) || firstProduct.get(q.id) || firstAny.get(q.id) || "";
+    const name =
+      (q.compareProductName && q.compareProductName.trim()) ||
+      firstProduct.get(q.id) ||
+      firstAny.get(q.id) ||
+      summarizeProductNames(tierProducts.get(q.id) ?? []);
     if (name) result.set(q.projectId, name);
   }
   return result;
