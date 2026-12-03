@@ -122,7 +122,9 @@ export async function getSummaryRows(options?: { includeHistorical?: boolean }):
       tierId: quoteItems.tierId,
     })
     .from(quoteItems)
-    .where(inArray(quoteItems.quoteId, quoteIds));
+    .where(inArray(quoteItems.quoteId, quoteIds))
+    // 같은 견적의 줄이 견적서에 적힌 순서로 나오게(2026-12-03).
+    .orderBy(quoteItems.quoteId, quoteItems.sortOrder);
   const items = itemRows.filter((it) => it.lineType === "product" && quoteById.has(it.quoteId));
   if (items.length === 0) return [];
 

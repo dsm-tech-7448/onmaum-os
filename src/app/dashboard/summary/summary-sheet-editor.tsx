@@ -9,6 +9,7 @@ import { recordCustomerPayment, markCashReceiptIssued } from "@/app/projects/[id
 import { addProjectRequest } from "@/app/projects/[id]/requests-actions";
 import { updateSummaryOverride, updateCustomerReqDate } from "./actions";
 import { downloadSummaryXlsx } from "./export-xlsx";
+import { groupSharedRows } from "@/lib/dashboard/group-shared-rows";
 
 function won(v: number | null): string {
   if (v == null) return "-";
@@ -439,9 +440,9 @@ export function SummarySheetEditor({
   const baseRows = rows
     .filter((r) => !hideUnconverted || r.statementId)
     .filter((r) => showHistorical || !r.isHistorical);
-  const visibleRows = baseRows
-    .filter(matchesFind)
-    .sort((a, b) => (b.sortDate || "").localeCompare(a.sortDate || ""));
+  const visibleRows = groupSharedRows(
+    baseRows.filter(matchesFind).sort((a, b) => (b.sortDate || "").localeCompare(a.sortDate || ""))
+  );
 
   // 거래명세서 한 장에 여러 줄이 묶이면 입금은 명세서 단위 금액 하나다 — 화면에 보이는 첫 줄에서만
   // 입력·표시하고 나머지 줄은 "합산"으로 둔다(2026-11-30, 두 줄에 같은 금액이 보여 각각 받아야 하는 것처럼 보였음).
