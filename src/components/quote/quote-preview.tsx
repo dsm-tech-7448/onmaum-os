@@ -34,6 +34,10 @@ export type CompanyFooterInfo = {
   phone: string;
   email: string;
   fax?: string; // 발주서의 공급받는자(자사) 팩스 칸에만 쓴다
+  // 견적서 하단 입금계좌(2026-12-07) — 비어 있으면 줄 자체를 그리지 않는다. 발주서는 이 값을 안 쓴다.
+  bankName?: string;
+  accountNumber?: string;
+  accountHolder?: string;
 };
 
 function DocHeader({ logo, title, sub }: { logo: string; title: string; sub: string }) {
@@ -85,6 +89,15 @@ function DocFooter({ seal, company }: { seal: string; company: CompanyFooterInfo
             <td className="k">이메일</td>
             <td>{company.email}</td>
           </tr>
+          {(company.bankName || company.accountNumber) && (
+            <tr>
+              <td className="k">입금계좌</td>
+              <td colSpan={3}>
+                {company.bankName} {company.accountNumber}
+                {company.accountHolder ? ` (예금주: ${company.accountHolder})` : ""}
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

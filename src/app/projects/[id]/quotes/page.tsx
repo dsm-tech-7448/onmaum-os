@@ -60,6 +60,9 @@ export default async function ProjectQuotesPage({ params }: { params: Promise<{ 
         address: profile?.businessPlaceAddress ?? "",
         phone: profile?.phone ?? "",
         email: profile?.email ?? "",
+        bankName: profile?.bankName ?? "",
+        accountNumber: profile?.accountNumber ?? "",
+        accountHolder: profile?.accountHolder ?? "",
       }}
     />
   );
