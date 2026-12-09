@@ -2,7 +2,7 @@
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { customerShippingAddresses, purchaseOrders, poItems, projects, quotes, quoteItems } from "@/db/schema";
+import { customerShippingAddresses, customers, purchaseOrders, poItems, projects, quotes, quoteItems } from "@/db/schema";
 import { getSession } from "@/lib/auth/session";
 import { generatePoNumber } from "@/lib/purchase-orders/po-number";
 import { isOnlinePurchase } from "@/lib/purchase-orders/online";
@@ -18,6 +18,7 @@ import type {
   PoRevisionSummary,
   PoSearchResult,
   ShippingInfo,
+  ShippingSearchResult,
 } from "@/lib/purchase-orders/types";
 import type { QuoteReferenceSummary, QuoteSearchResult } from "@/lib/quotes/types";
 
@@ -324,6 +325,44 @@ export async function listCustomerShippingInfos(projectId: string): Promise<Ship
     useCount: r.useCount,
     lastUsedAt: r.lastUsedAt.toISOString(),
   }));
+}
+
+// 배송지 찾기(2026-12-09) — 수령자 이름·기관명(고객사명)·주소로 모든 고객의 저장된 배송지를 찾는다.
+// 같은 기관이 고객사로 다르게 등록돼 있어도(예: "여주정신건강…"/"여주시정신건강…") 찾을 수 있게
+// 이 프로젝트의 고객으로 한정하지 않는다. 띄어쓰기는 무시한다("천 혜진" = "천혜진").
+export async function searchShippingInfos(query: string): Promise<ShippingSearchResult[]> {
+  await requireSession();
+
+  const term = query.replace(/\s+/g, "");
+  if (term.length < 2) return [];
+  const like = `%${term.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  const squashed = (column: unknown) => sql`replace(${column}, ' ', '') ilike ${like}`;
+
+  const rows = await db
+    .select({
+      id: customerShippingAddresses.id,
+      address: customerShippingAddresses.address,
+      receiver: customerShippingAddresses.receiver,
+      customerName: customers.companyName,
+    })
+    .from(customerShippingAddresses)
+    .innerJoin(customers, eq(customerShippingAddresses.customerId, customers.id))
+    .where(
+      sql`${squashed(customerShippingAddresses.receiver)} or ${squashed(customers.companyName)} or ${squashed(customerShippingAddresses.address)}`
+    )
+    .orderBy(desc(customerShippingAddresses.lastUsedAt))
+    .limit(60);
+
+  // 같은 주소·수령자가 여러 고객에 있으면 가장 최근 것 하나만.
+  const seen = new Set<string>();
+  return rows
+    .filter((r) => {
+      const key = `${r.address}|${r.receiver}`.replace(/\s+/g, "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 20);
 }
 
 // 잘못 저장했거나 더 안 쓰는 배송지를 기준정보에서 지운다. 이미 작성된 발주서의 배송

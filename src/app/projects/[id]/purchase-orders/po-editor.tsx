@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PoDraft, PoRevisionSummary, PoSearchResult, ShippingInfo } from "@/lib/purchase-orders/types";
+import { ShippingSearchInput } from "./shipping-search-input";
 import type { QuoteReferenceSummary, QuoteSearchResult } from "@/lib/quotes/types";
 import { PoPreview } from "@/components/po/po-preview";
 import type { CompanyFooterInfo } from "@/components/quote/quote-preview";
@@ -753,7 +754,7 @@ export function PoEditor({
 
         <label className="mb-1 block text-xs font-medium text-neutral-700">
           배송 주소{" "}
-          <span className="font-normal text-neutral-400">— 이 고객의 저장된 배송지에서 고르거나 직접 입력</span>
+          <span className="font-normal text-neutral-400">— 저장된 배송지에서 고르거나, 수령자 이름·기관명을 입력해 찾기</span>
         </label>
         {shippingInfos.length > 0 ? (
           <ul className="mb-2 max-h-40 overflow-y-auto rounded-md border border-neutral-200 bg-neutral-50">
@@ -791,17 +792,19 @@ export function PoEditor({
             이 고객으로 저장된 배송지가 아직 없습니다. 아래에 입력하고 저장하면 다음부터 선택할 수 있습니다.
           </p>
         )}
-        <input
-          className="mb-3 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+        <ShippingSearchInput
           value={draft.shipAddr}
-          onChange={(e) => set("shipAddr", e.target.value)}
+          placeholder="배송 주소 (기관명·주소를 입력하면 기존 정보 검색)"
+          onChange={(v) => set("shipAddr", v)}
+          onSelect={(info) => setDraft((d) => ({ ...d, shipAddr: info.address, shipReceiver: info.receiver }))}
         />
 
         <label className="mb-1 block text-xs font-medium text-neutral-700">수령자</label>
-        <input
-          className="mb-3 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
+        <ShippingSearchInput
           value={draft.shipReceiver}
-          onChange={(e) => set("shipReceiver", e.target.value)}
+          placeholder="수령자 / 전화번호 (이름·기관명을 입력하면 기존 정보 검색)"
+          onChange={(v) => set("shipReceiver", v)}
+          onSelect={(info) => setDraft((d) => ({ ...d, shipAddr: info.address, shipReceiver: info.receiver }))}
         />
         <label className="mb-3 flex items-center gap-1.5 text-[11px] text-neutral-600">
           <input

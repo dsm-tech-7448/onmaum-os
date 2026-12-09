@@ -43,6 +43,13 @@ export type PoSearchResult = {
 };
 
 // 고객별 배송지 기준정보(customer_shipping_addresses) 한 건 — 발주서의 배송 주소/수령자 선택용.
+export type ShippingSearchResult = {
+  id: string;
+  address: string;
+  receiver: string;
+  customerName: string;
+};
+
 export type ShippingInfo = {
   id: string;
   address: string;
